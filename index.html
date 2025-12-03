@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Demo 3D | Movimiento y Entorno Básico</title>
+    <!-- Incluye Tailwind CSS para el estilo de la interfaz 2D -->
+    <script src="[https://cdn.tailwindcss.com](https://cdn.tailwindcss.com)"></script>
+    <!-- Incluye Three.js para la creación del mundo 3D -->
+    <script src="[https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js](https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js)"></script>
+    <style>
+        /* Estilos base para el cuerpo y el canvas */
+        body { margin: 0; overflow: hidden; background-color: #111; font-family: 'Inter', sans-serif; }
+        canvas { display: block; }
+        /* Contenedor de la interfaz superpuesta */
+        #ui-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 10;
+        }
+        /* Botones y HUD (Head-Up Display) */
+        .hud-button {
+            pointer-events: auto;
+            transition: all 0.2s;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+        }
+        .hud-button:hover {
+            transform: scale(1.05);
+            box-shadow: 0 6px 8px rgba(0,0,0,0.5);
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Contenedor para el HUD y la interfaz del juego -->
+    <div id="ui-container">
+        
+        <!-- HUD Central (Simulación de barra de recursos) -->
+        <div class="absolute top-4 left-1/2 transform -translate-x-1/2 flex space-x-4 p-3 bg-gray-900/80 rounded-xl border border-blue-500/50">
+            <div class="text-sm font-semibold text-white">
+                <span class="text-yellow-400">Madera:</span> <span id="res-madera">0</span>
+            </div>
+            <div class="text-sm font-semibold text-white">
+                <span class="text-gray-400">Piedra:</span> <span id="res-piedra">0</span>
+            </div>
+            <div class="text-sm font-semibold text-white">
+                <span class="text-blue-400">Metal:</span> <span id="res-metal">0</span>
+            </div>
+        </div>
+
+        <!-- Botones de Acción (Construcción y Recoger) -->
+        <div class="absolute bottom-6 right-6 flex flex-col space-y-4">
+            <!-- Botón de Construcción -->
+            <button id="btn-build" class="hud-button px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg shadow-lg" onclick="handleAction('Construir')">
+                Construir Muro
+            </button>
+            <!-- Botón de Recoger -->
+            <button id="btn-collect" class="hud-button px-6 py-3 bg-green-600 hover:bg-green-700 text-white font-bold rounded-lg shadow-lg" onclick="handleAction('Recoger')">
+                Recoger Material
+            </button>
+        </div>
+
+        <!-- Mensaje central para la interacción -->
+        <div id="message-box" class="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 bg-gray-800/90 text-white p-4 rounded-lg shadow-2xl opacity-0 transition-opacity duration-500 pointer-events-none">
+            Acción: Ninguna
+        </div>
+    </div>
+
+    <script>
+        // --- VARIABLES GLOBALES DEL JUEGO ---
+        let scene, camera, renderer;
+        let playerVelocity = new THREE.Vector3();
+        let controls = { forward: false, backward: false, left: false, right: false, jump: false };
+        const moveSpeed = 0.05;
+        const jumpForce = 0.1;
+        const gravity = -0.01;
+        let isGrounded = true;
+
+        // Recursos (solo para la UI)
+        let resources = {
+            madera: 50,
+            piedra: 20,
+            metal: 5
+        };
+
+        // --- FUNCIONES DE INICIALIZACIÓN ---
+
+        function init() {
+            // 1. Configuración de la Escena (el mundo 3D)
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x334155); // Fondo azul oscuro (Cielo/Agua)
+
+            // 2. Configuración de la Cámara (la vista del jugador)
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.set(0, 1.5, 5); // Posición inicial del jugador
+
+            // 3. Configuración del Renderizador (dibuja la escena en la pantalla)
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            document.body.appendChild(renderer.domElement);
+
+            // 4. Creación del Entorno Básico
+            createWorld();
+
+            // 5. Configuración de Eventos para el control del jugador
+            setupEventListeners();
+            
+            // 6. Iniciar el bucle de renderizado
+            animate();
+        }
+
+        function createWorld() {
+            // Suelo (Floor)
+            const floorGeometry = new THREE.PlaneGeometry(100, 100);
+            const floorMaterial = new THREE.MeshLambertMaterial({ color: 0x475569 }); // Gris metal/tierra
+            const floor = new THREE.Mesh(floorGeometry, floorMaterial);
+            floor.rotation.x = -Math.PI / 2; // Rota el plano para que esté horizontal
+            scene.add(floor);
+
+            // Objeto de ejemplo (Caja)
+            const boxGeometry = new THREE.BoxGeometry(1, 1, 1);
+            const boxMaterial = new THREE.MeshPhongMaterial({ color: 0xef4444 }); // Rojo
+            const box = new THREE.Mesh(boxGeometry, boxMaterial);
+            box.position.set(5, 0.5, -5);
+            scene.add(box);
+
+            // Iluminación
+            const ambientLight = new THREE.AmbientLight(0x404040, 5); // Luz suave
+            scene.add(ambientLight);
+
+            const directionalLight = new THREE.DirectionalLight(0xffffff, 1.5);
+            directionalLight.position.set(10, 10, 5);
+            scene.add(directionalLight);
+        }
+
+        // --- LÓGICA DE MOVIMIENTO Y FISICA SIMPLIFICADA ---
+
+        function updatePhysics() {
+            // Gravedad (solo si no está en el suelo)
+            if (!isGrounded) {
+                playerVelocity.y += gravity;
+            }
+
+            // Movimiento basado en la entrada del usuario (WASD)
+            let direction = new THREE.Vector3();
+            let actualMoveSpeed = moveSpeed;
+
+            // Mueve la cámara localmente (hacia donde apunta)
+            if (controls.forward) direction.z -= actualMoveSpeed;
+            if (controls.backward) direction.z += actualMoveSpeed;
+            if (controls.left) direction.x -= actualMoveSpeed;
+            if (controls.right) direction.x += actualMoveSpeed;
+
+            // Aplica la dirección a la cámara (movimiento lateral correcto)
+            camera.translateZ(direction.z);
+            camera.translateX(direction.x);
+
+            // Salto
+            if (controls.jump && isGrounded) {
+                playerVelocity.y = jumpForce;
+                isGrounded = false;
+            }
+
+            // Aplica la velocidad vertical (gravedad/salto)
+            camera.position.y += playerVelocity.y;
+
+            // Detección de suelo (Simplificada: si la altura es <= 1.5, está en el suelo)
+            if (camera.position.y <= 1.5) {
+                camera.position.y = 1.5;
+                isGrounded = true;
+                playerVelocity.y = 0;
+            }
+        }
+
+        // --- BUCLE PRINCIPAL DEL JUEGO ---
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            updatePhysics();
+            
+            renderer.render(scene, camera);
+        }
+
+        // --- MANEJO DE EVENTOS ---
+
+        function setupEventListeners() {
+            // Redimensionamiento de la ventana
+            window.addEventListener('resize', onWindowResize, false);
+
+            // Controles de Teclado (WASD y Espacio)
+            document.addEventListener('keydown', (event) => {
+                switch (event.code) {
+                    case 'KeyW':
+                    case 'ArrowUp':
+                        controls.forward = true;
+                        break;
+                    case 'KeyS':
+                    case 'ArrowDown':
+                        controls.backward = true;
+                        break;
+                    case 'KeyA':
+                    case 'ArrowLeft':
+                        controls.left = true;
+                        break;
+                    case 'KeyD':
+                    case 'ArrowRight':
+                        controls.right = true;
+                        break;
+                    case 'Space':
+                        controls.jump = true;
+                        break;
+                }
+            });
+
+            document.addEventListener('keyup', (event) => {
+                switch (event.code) {
+                    case 'KeyW':
+                    case 'ArrowUp':
+                        controls.forward = false;
+                        break;
+                    case 'KeyS':
+                    case 'ArrowDown':
+                        controls.backward = false;
+                        break;
+                    case 'KeyA':
+                    case 'ArrowLeft':
+                        controls.left = false;
+                        break;
+                    case 'KeyD':
+                    case 'ArrowRight':
+                        controls.right = false;
+                        break;
+                    case 'Space':
+                        controls.jump = false;
+                        break;
+                }
+            });
+
+            // Control de Mouse (Rotación de la cámara)
+            let isDragging = false;
+            let previousMousePosition = { x: 0, y: 0 };
+            
+            renderer.domElement.addEventListener('mousedown', (e) => {
+                isDragging = true;
+                previousMousePosition.x = e.clientX;
+                previousMousePosition.y = e.clientY;
+            });
+
+            renderer.domElement.addEventListener('mouseup', () => {
+                isDragging = false;
+            });
+
+            renderer.domElement.addEventListener('mousemove', (e) => {
+                if (!isDragging) return;
+
+                let deltaX = e.clientX - previousMousePosition.x;
+                let deltaY = e.clientY - previousMousePosition.y;
+
+                // Rotación horizontal (Eje Y)
+                camera.rotation.y -= deltaX * 0.002;
+                
+                // Rotación vertical (Eje X) - Limitada para evitar volteo
+                let newRotationX = camera.rotation.x - deltaY * 0.002;
+                camera.rotation.x = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, newRotationX));
+
+                previousMousePosition.x = e.clientX;
+                previousMousePosition.y = e.clientY;
+            });
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        // --- LÓGICA DE INTERFAZ 2D (SIMULACIÓN DE ACCIONES) ---
+
+        function updateResourcesUI() {
+            document.getElementById('res-madera').textContent = resources.madera;
+            document.getElementById('res-piedra').textContent = resources.piedra;
+            document.getElementById('res-metal').textContent = resources.metal;
+        }
+
+        function handleAction(action) {
+            let message = "";
+            let color = "bg-gray-800";
+
+            if (action === 'Recoger') {
+                // Simula la obtención de recursos
+                resources.madera += 5;
+                resources.piedra += 2;
+                message = "¡Recogiendo madera! (+5)";
+                color = "bg-green-700/90";
+                updateResourcesUI();
+            } else if (action === 'Construir') {
+                if (resources.madera >= 10) {
+                    resources.madera -= 10;
+                    message = "¡Muro construido! (-10 Madera)";
+                    color = "bg-blue-700/90";
+                    updateResourcesUI();
+                    // Lógica para añadir un objeto 3D de muro (simplificado)
+                    const wallGeometry = new THREE.BoxGeometry(0.1, 2, 2);
+                    const wallMaterial = new THREE.MeshPhongMaterial({ color: 0x5c7c8c }); 
+                    const wall = new THREE.Mesh(wallGeometry, wallMaterial);
+                    
+                    // Coloca el muro ficticiamente frente a la cámara
+                    const distance = 5;
+                    const direction = new THREE.Vector3();
+                    camera.getWorldDirection(direction);
+                    wall.position.copy(camera.position).add(direction.multiplyScalar(distance));
+                    wall.position.y = 1; // Ajusta a la altura del suelo
+                    scene.add(wall);
+
+                } else {
+                    message = "¡Faltan recursos para construir!";
+                    color = "bg-red-700/90";
+                }
+            }
+
+            // Muestra la caja de mensajes
+            const msgBox = document.getElementById('message-box');
+            msgBox.textContent = message;
+            msgBox.className = `absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 ${color} text-white p-4 rounded-lg shadow-2xl opacity-100 transition-opacity duration-500 pointer-events-none`;
+            
+            // Oculta el mensaje después de 2 segundos
+            setTimeout(() => {
+                msgBox.style.opacity = '0';
+            }, 2000);
+        }
+        
+        // Inicializa la UI y el juego
+        window.onload = function() {
+            updateResourcesUI();
+            init();
+        }
+
+    </script>
+</body>
+</html>
